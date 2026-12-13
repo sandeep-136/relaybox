@@ -1,0 +1,323 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Relaybox — webhook inbox with retries</title>
+<style>
+:root{--ink:#14181d;--muted:#5c6672;--line:#e2e6ea;--bg:#f5f7f9;--card:#fff;--accent:#1a4fd6;--ok:#1c6b46;--warn:#a8412a}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif}
+.top{background:#fff;border-bottom:1px solid var(--line);position:sticky;top:0;z-index:5}
+.bar{display:flex;flex-direction:column;gap:8px;padding:10px 16px;max-width:1040px;margin:0 auto}
+.brand{font-weight:800;font-size:20px;letter-spacing:-.02em}
+.brand span{color:var(--muted);font-weight:500;font-size:13px;letter-spacing:0;margin-left:8px}
+#nav{display:flex;gap:4px;overflow-x:auto}
+#nav button{border:0;background:transparent;padding:7px 12px;border-radius:999px;font:inherit;font-size:14px;color:var(--muted);cursor:pointer;white-space:nowrap}
+#nav button.on{background:var(--ink);color:#fff}
+main{max-width:1040px;margin:0 auto;padding:16px}
+.panel{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px;margin-bottom:14px}
+h1{font-size:22px;margin:6px 0 12px;letter-spacing:-.02em}
+h2{font-size:15px;margin:0 0 8px}
+h3{font-size:14px;margin:16px 0 6px}
+.muted{color:var(--muted);font-size:13px}
+table{width:100%;border-collapse:collapse;font-size:14px}
+.scroll{overflow-x:auto;-webkit-overflow-scrolling:touch}
+@media(max-width:639px){.hide-sm{display:none}table{font-size:13.5px}}
+th{text-align:left;font-size:11px;text-transform:uppercase;letter-spacing:.08em;color:var(--muted);padding:6px 4px;border-bottom:1px solid var(--line)}
+td{padding:8px 4px;border-bottom:1px solid var(--line);vertical-align:top;overflow-wrap:break-word}
+tr:last-child td{border-bottom:0}
+code,.mono{font-family:ui-monospace,Menlo,monospace;font-size:12.5px}
+.pill{display:inline-block;padding:2px 8px;border-radius:999px;font-size:11.5px;font-weight:600;border:1px solid var(--line);background:#f2f4f6}
+.pill.pending{color:#8a5a00;background:#fff6e5;border-color:#f0dcae}
+.pill.delivered{color:var(--ok);background:#eaf6ef;border-color:#c4e3d1}
+.pill.failed{color:var(--warn);background:#fdeeea;border-color:#f0c9be}
+.pill.active{color:var(--ok);background:#eaf6ef;border-color:#c4e3d1}
+.pill.paused{color:var(--warn);background:#fdeeea;border-color:#f0c9be}
+button.btn{border:1px solid var(--line);background:#fff;border-radius:8px;padding:7px 12px;font:inherit;font-size:13.5px;cursor:pointer}
+button.btn.primary{background:var(--ink);color:#fff;border-color:var(--ink)}
+button.btn.small{padding:4px 8px;font-size:12.5px}
+input,select{font:inherit;border:1px solid var(--line);background:#fff;border-radius:8px;padding:8px 10px;max-width:100%}
+.form{display:grid;gap:8px;grid-template-columns:1fr 1fr auto;align-items:end}
+@media(max-width:639px){.form{grid-template-columns:1fr}}
+.callout{background:#eef3ff;border:1px solid #c9d8ff;border-radius:8px;padding:10px;margin-top:10px}
+.callout b{display:block;font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);margin-bottom:4px}
+pre{background:#0f1318;color:#e7edf3;padding:12px;border-radius:8px;overflow:auto;font-size:12.5px;margin:8px 0}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.grid4{display:grid;grid-template-columns:repeat(2,1fr);gap:1px;background:var(--line);border:1px solid var(--line);border-radius:10px;overflow:hidden;margin-bottom:14px}
+.grid4 .s{background:#fff;padding:12px 14px}
+.grid4 .n{font-size:22px;font-weight:700}
+.grid4 .l{font-size:11px;text-transform:uppercase;letter-spacing:.09em;color:var(--muted)}
+.foot{text-align:center;color:var(--muted);font-size:13px;padding:10px 0 30px}
+@media(min-width:640px){.bar{flex-direction:row;align-items:center;justify-content:space-between}.grid4{grid-template-columns:repeat(4,1fr)}}
+</style>
+</head>
+<body>
+<div class="top">
+  <div class="bar">
+    <div class="brand">Relaybox<span>webhook inbox · retry queue</span></div>
+    <nav id="nav">
+      <button data-tab="deliveries" class="on">Deliveries</button>
+      <button data-tab="endpoints">Endpoints</button>
+      <button data-tab="keys">Keys</button>
+      <button data-tab="status">Status</button>
+    </nav>
+  </div>
+</div>
+<main>
+  <div class="panel" id="auth-panel">
+    <div class="row">
+      <div style="flex:1 1 240px">
+        <label class="muted" for="apikey">API key (sent as X-API-Key, kept in this browser only)</label>
+        <input id="apikey" style="width:100%" placeholder="rb_..." autocomplete="off">
+      </div>
+      <button class="btn primary" id="savekey">Use this key</button>
+    </div>
+    <div class="muted" id="auth-msg" style="margin-top:6px">Reads and writes below need a key. Create one with <code>python -m relaybox.cli key create --label me</code>.</div>
+  </div>
+  <div id="view"></div>
+  <div class="foot">A project by Sandeep Sagar</div>
+</main>
+<script>
+const $ = (id) => document.getElementById(id);
+let API_KEY = localStorage.getItem("relaybox_key") || "";
+let TAB = "deliveries";
+// Local convenience: opening the page with #key=rb_... loads that key without
+// putting it in a query string (a fragment is never sent to the server).
+const hashParams = new URLSearchParams(location.hash.replace(/^#/, ""));
+if (hashParams.get("key")) {
+  API_KEY = hashParams.get("key");
+  localStorage.setItem("relaybox_key", API_KEY);
+}
+if (hashParams.get("tab")) { TAB = hashParams.get("tab"); }
+if (location.hash) history.replaceState(null, "", location.pathname);
+let state = {endpoints: [], deliveries: [], detail: null, filters: {endpoint_id: "", state: ""}};
+
+function esc(v) { return String(v == null ? "" : v).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c])); }
+function when(ts) { if (!ts) return "—"; const d = new Date(ts * 1000); return d.toLocaleString(undefined, {day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit"}); }
+
+async function api(path, opts = {}) {
+  const headers = Object.assign({"Content-Type": "application/json"}, opts.headers || {});
+  if (API_KEY) headers["X-API-Key"] = API_KEY;
+  const r = await fetch(path, Object.assign({}, opts, {headers}));
+  if (r.status === 304) return {cached: true};
+  const text = await r.text();
+  let body = null;
+  try { body = text ? JSON.parse(text) : null; } catch (e) { body = {raw: text}; }
+  if (!r.ok) {
+    const msg = (body && body.detail) || r.status + " " + r.statusText;
+    const err = new Error(typeof msg === "string" ? msg : JSON.stringify(msg));
+    err.status = r.status; throw err;
+  }
+  return body;
+}
+
+function setTab(tab) { TAB = tab; document.querySelectorAll("#nav button").forEach(b => b.classList.toggle("on", b.dataset.tab === tab)); render(); }
+document.querySelectorAll("#nav button").forEach(b => {
+  b.classList.toggle("on", b.dataset.tab === TAB);
+  b.onclick = () => setTab(b.dataset.tab);
+});
+
+$("savekey").onclick = () => {
+  API_KEY = $("apikey").value.trim();
+  localStorage.setItem("relaybox_key", API_KEY);
+  $("auth-msg").textContent = API_KEY ? "Key saved in this browser." : "Key cleared.";
+  render();
+};
+if (API_KEY) $("apikey").value = API_KEY;
+
+function authError(e) {
+  if (e && (e.status === 401 || e.status === 403)) return `<div class="panel"><b>That key was not accepted.</b> <span class="muted">Paste a valid key above, or create one with <code>python -m relaybox.cli key create --label me</code>.</span></div>`;
+  return `<div class="panel"><b>Request failed.</b> <span class="muted">${esc(e.message)}</span></div>`;
+}
+
+async function render() {
+  const v = $("view");
+  try {
+    if (TAB === "deliveries") { await viewDeliveries(v); }
+    else if (TAB === "endpoints") { await viewEndpoints(v); }
+    else if (TAB === "keys") { await viewKeys(v); }
+    else { await viewStatus(v); }
+  } catch (e) { v.innerHTML = authError(e); }
+}
+
+async function loadEndpoints() {
+  const data = await api("/api/endpoints");
+  state.endpoints = data.endpoints || [];
+  return state.endpoints;
+}
+
+async function viewDeliveries(v) {
+  const eps = await loadEndpoints();
+  const q = new URLSearchParams({limit: "25"});
+  if (state.filters.endpoint_id) q.set("endpoint_id", state.filters.endpoint_id);
+  if (state.filters.state) q.set("state", state.filters.state);
+  const data = await api("/api/deliveries?" + q.toString());
+  state.deliveries = data.deliveries || [];
+  const epName = (id) => (eps.find(e => e.id === id) || {}).name || ("#" + id);
+  v.innerHTML = `
+    <h1>Deliveries</h1>
+    <div class="panel">
+      <div class="row">
+        <select id="f-endpoint"><option value="">All endpoints</option>${eps.map(e => `<option value="${e.id}" ${String(state.filters.endpoint_id) === String(e.id) ? "selected" : ""}>${esc(e.name)}</option>`).join("")}</select>
+        <select id="f-state">${["", "pending", "delivered", "failed"].map(s => `<option value="${s}" ${state.filters.state === s ? "selected" : ""}>${s || "Any state"}</option>`).join("")}</select>
+        <button class="btn" id="refresh">Refresh</button>
+        <span class="muted">${data.count} shown${data.has_more ? ", more behind this page" : ""}</span>
+      </div>
+    </div>
+    <div class="panel">
+      ${state.deliveries.length ? `<div class="scroll"><table><thead><tr><th>#</th><th>Endpoint</th><th class="hide-sm">Received</th><th>State</th><th>Tries</th><th class="hide-sm">Last error</th><th></th></tr></thead><tbody>
+        ${state.deliveries.map(d => `<tr>
+          <td class="mono">${d.id}</td>
+          <td>${esc(epName(d.endpoint_id))}</td>
+          <td class="muted hide-sm">${when(d.received_at)}</td>
+          <td><span class="pill ${esc(d.state)}">${esc(d.state)}</span></td>
+          <td>${d.attempts}</td>
+          <td class="muted hide-sm">${esc(d.last_error || "—")}</td>
+          <td><button class="btn small" data-open="${d.id}">Open</button></td>
+        </tr>`).join("")}</tbody></table></div>` : `<div class="empty muted">No deliveries yet. Point a webhook at an endpoint's ingest URL and it lands here.</div>`}
+    </div>
+    <div id="detail"></div>`;
+  $("f-endpoint").onchange = (e) => { state.filters.endpoint_id = e.target.value; render(); };
+  $("f-state").onchange = (e) => { state.filters.state = e.target.value; render(); };
+  $("refresh").onclick = () => render();
+  document.querySelectorAll("[data-open]").forEach(b => b.onclick = () => openDelivery(b.dataset.open));
+  if (state.detail) openDelivery(state.detail.id);
+}
+
+async function openDelivery(id) {
+  const box = $("detail");
+  box.innerHTML = `<div class="panel muted">Loading delivery ${esc(id)}...</div>`;
+  try {
+    const d = await api("/api/deliveries/" + id);
+    state.detail = d;
+    let pretty = d.body;
+    try { pretty = JSON.stringify(JSON.parse(d.body), null, 2); } catch (e) {}
+    box.innerHTML = `
+      <div class="panel">
+        <div class="row" style="justify-content:space-between">
+          <h2>Delivery ${d.id} <span class="pill ${esc(d.state)}">${esc(d.state)}</span></h2>
+          <div class="row">
+            <button class="btn" id="replay">Replay</button>
+            <button class="btn" id="close">Close</button>
+          </div>
+        </div>
+        <p class="muted">Received ${when(d.received_at)} · ${d.body_bytes} bytes · ${d.attempts} attempt(s)${d.idempotency_key ? " · idempotency key " + esc(d.idempotency_key) : ""} · signature ${d.signature_ok ? "verified" : "not checked"}</p>
+        <h3>Attempts</h3>
+        ${d.attempt_log.length ? `<div class="scroll"><table><thead><tr><th>#</th><th>When</th><th>Status</th><th>Error</th></tr></thead><tbody>${d.attempt_log.map(a => `<tr><td>${a.attempt_no}</td><td class="muted">${when(a.started_at)}</td><td>${a.status_code == null ? "—" : a.status_code}</td><td class="muted">${esc(a.error || "—")}</td></tr>`).join("")}</tbody></table></div>` : `<div class="muted">Not forwarded yet.</div>`}
+        <h3>Body</h3>
+        <pre>${esc(pretty)}</pre>
+      </div>`;
+    $("close").onclick = () => { state.detail = null; box.innerHTML = ""; };
+    $("replay").onclick = async () => {
+      await api("/api/deliveries/" + d.id + "/replay", {method: "POST"});
+      render();
+    };
+  } catch (e) { box.innerHTML = authError(e); }
+}
+
+async function viewEndpoints(v) {
+  const eps = await loadEndpoints();
+  v.innerHTML = `
+    <h1>Endpoints</h1>
+    <div class="panel">
+      <h2>New endpoint</h2>
+      <div class="form">
+        <div><label class="muted" for="e-name">Name</label><input id="e-name" style="width:100%" placeholder="Stripe payments"></div>
+        <div><label class="muted" for="e-url">Forward to (http or https)</label><input id="e-url" style="width:100%" placeholder="https://example.com/hooks/stripe"></div>
+        <button class="btn primary" id="e-create">Create</button>
+      </div>
+      <div id="e-out"></div>
+    </div>
+    <div class="panel">
+      ${eps.length ? `<div class="scroll"><table><thead><tr><th>Name</th><th>Ingest URL</th><th class="hide-sm">Forwards to</th><th>State</th><th class="hide-sm">Limits</th><th></th></tr></thead><tbody>
+        ${eps.map(e => `<tr>
+          <td><b>${esc(e.name)}</b><div class="muted mono">${esc(e.token)}</div></td>
+          <td class="mono">/in/${esc(e.token)}</td>
+          <td class="mono hide-sm">${esc(e.target_url)}</td>
+          <td><span class="pill ${esc(e.status)}">${esc(e.status)}</span></td>
+          <td class="muted hide-sm">${e.rate_limit_per_minute}/min · ${Math.round(e.max_body_bytes / 1024)} KB · ${e.max_attempts} tries</td>
+          <td style="white-space:nowrap">
+            <button class="btn small" data-toggle="${e.id}" data-to="${e.status === "active" ? "pause" : "resume"}">${e.status === "active" ? "Pause" : "Resume"}</button>
+            <button class="btn small" data-rotate="${e.id}">Rotate secret</button>
+          </td>
+        </tr>`).join("")}</tbody></table></div>` : `<div class="muted">No endpoints yet. Create one above and it gets an ingest URL and a signing secret.</div>`}
+      <div id="e-secret"></div>
+    </div>`;
+  $("e-create").onclick = async () => {
+    try {
+      const created = await api("/api/endpoints", {method: "POST", body: JSON.stringify({name: $("e-name").value, target_url: $("e-url").value})});
+      $("e-out").innerHTML = `<div class="callout"><b>Endpoint created — this secret is shown once</b>
+        <div class="mono">ingest: ${esc(created.ingest_url)}</div>
+        <div class="mono">secret: ${esc(created.secret)}</div>
+        <div class="muted">Sign each request with HMAC-SHA256 of the raw body and send it as X-Relaybox-Signature: sha256=&lt;hex&gt;.</div></div>`;
+      viewEndpoints(v);
+    } catch (e) { $("e-out").innerHTML = authError(e); }
+  };
+  document.querySelectorAll("[data-toggle]").forEach(b => b.onclick = async () => {
+    await api(`/api/endpoints/${b.dataset.toggle}/${b.dataset.to}`, {method: "POST"});
+    viewEndpoints(v);
+  });
+  document.querySelectorAll("[data-rotate]").forEach(b => b.onclick = async () => {
+    const out = await api(`/api/endpoints/${b.dataset.rotate}/rotate-secret`, {method: "POST"});
+    $("e-secret").innerHTML = `<div class="callout"><b>New secret for endpoint ${out.id} — shown once</b><div class="mono">${esc(out.secret)}</div></div>`;
+  });
+}
+
+async function viewKeys(v) {
+  const data = await api("/api/keys");
+  v.innerHTML = `
+    <h1>API keys</h1>
+    <div class="panel">
+      <div class="form">
+        <div><label class="muted" for="k-label">Label</label><input id="k-label" style="width:100%" placeholder="laptop CLI"></div>
+        <div></div>
+        <button class="btn primary" id="k-create">Create key</button>
+      </div>
+      <div id="k-out"></div>
+    </div>
+    <div class="panel">
+      ${data.keys.length ? `<div class="scroll"><table><thead><tr><th>Label</th><th>Prefix</th><th>Created</th><th>State</th><th></th></tr></thead><tbody>
+        ${data.keys.map(k => `<tr><td>${esc(k.label)}</td><td class="mono">${esc(k.prefix)}…</td><td class="muted">${when(k.created_at)}</td>
+          <td><span class="pill ${k.revoked_at ? "paused" : "active"}">${k.revoked_at ? "revoked" : "active"}</span></td>
+          <td>${k.revoked_at ? "" : `<button class="btn small" data-revoke="${k.id}">Revoke</button>`}</td></tr>`).join("")}</tbody></table></div>` : `<div class="muted">No keys yet.</div>`}
+    </div>`;
+  $("k-create").onclick = async () => {
+    const out = await api("/api/keys", {method: "POST", body: JSON.stringify({label: $("k-label").value})});
+    $("k-out").innerHTML = `<div class="callout"><b>Key created — copy it now, it is not shown again</b><div class="mono">${esc(out.key)}</div></div>`;
+    viewKeys(v);
+  };
+  document.querySelectorAll("[data-revoke]").forEach(b => b.onclick = async () => {
+    await api("/api/keys/" + b.dataset.revoke, {method: "DELETE"});
+    viewKeys(v);
+  });
+}
+
+async function viewStatus(v) {
+  const s = await api("/api/status");
+  v.innerHTML = `
+    <h1>Status</h1>
+    <div class="grid4">
+      <div class="s"><div class="n">${s.queue.pending}</div><div class="l">pending</div></div>
+      <div class="s"><div class="n">${s.queue.delivered}</div><div class="l">delivered</div></div>
+      <div class="s"><div class="n">${s.queue.failed}</div><div class="l">failed</div></div>
+      <div class="s"><div class="n">${s.endpoints}</div><div class="l">endpoints</div></div>
+    </div>
+    <div class="panel">
+      <h2>Build</h2>
+      <p class="muted">version ${esc(s.version)} · commit <span class="mono">${esc(s.commit)}</span> · worker ${s.worker ? "running in this process" : "off"} · migrations applied: ${s.migrations.map(esc).join(", ")}</p>
+      <button class="btn" id="runonce">Run one queue pass now</button>
+      <div id="once-out" class="muted" style="margin-top:8px"></div>
+    </div>`;
+  $("runonce").onclick = async () => {
+    const out = await api("/api/worker/run-once", {method: "POST"});
+    $("once-out").textContent = `sent ${out.sent}, delivered ${out.delivered}, retried ${out.retried}, failed ${out.failed}`;
+    viewStatus(v);
+  };
+}
+
+render();
+</script>
+</body>
+</html>
