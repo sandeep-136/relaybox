@@ -9,7 +9,7 @@ The repo is the link: Relaybox is a service, so there is no public deployment
 of it. It runs with `docker compose up` or `python run.py` and takes about
 twenty seconds to start.
 
-## What it does
+## What it is
 
 - **Ingest** `POST /in/{token}` accepts any JSON body, stores it and answers
   `202` with the delivery id. Unknown token `404`, paused endpoint `409`,
@@ -38,7 +38,7 @@ twenty seconds to start.
   is a no-op; `0002` adds columns to a table that `0001` already created, which
   is what a real second deploy looks like.
 
-## Running it
+## How to run it
 
 ```bash
 pip install -r requirements-dev.txt
@@ -99,7 +99,7 @@ revocation, the ingest rules above, the retry schedule driven by an injected
 clock and an injected sender, replay, ETag `304`, and pagination. The worker
 is tested as a pure function, so no test sleeps or touches the network.
 
-## Limits worth knowing
+## Limits
 
 - **One process.** The worker is a thread inside the web process, and SQLite
   is the queue. That is honest for a single instance and wrong for several:
